@@ -14,22 +14,23 @@ function bacaTeks(teks){
     // koma desimal sering hilang: cocokkan lot dengan nilai = lot x 100 x harga
     for(const k of [10,.1]) if(Math.abs(lot/k*100*avg-val)<Math.abs(hitung-val)) hitung=lot/k*100*avg;
     const cocok=Math.abs(hitung-val)/val<.12;
-    baris[i]=({by:m[1],beli:cocok&&/[,.]/.test(m[2])?val:hitung,avg,cocok,sl:m[8],jual:angka(m[9],m[10])});
+    baris[i]=({by:m[1],beli:cocok&&/[,.]/.test(m[2])?val:hitung,avg,cocok,sl:m[8],jual:angka(m[9],m[10]),koma:/[,.]/.test(m[9])});
   }
   return {kode:kode[1],harga:kode[2]?+kode[2].replace(/\./g,''):0,periode:tgl?tgl[0]:'',baris};
 }
 // gabungkan beberapa kali baca: tiap posisi diisi oleh bacaan yang lolos cek
 function gabung(hasil){
-  const d={kode:'',harga:0,periode:'',baris:[]};
+  const d={kode:'',harga:0,periode:'',baris:[],jual:[]};
   for(const x of hasil){
     for(const k of ['kode','harga','periode']) d[k]=d[k]||x[k];
-    x.baris.forEach((b,i)=>{if(b.cocok&&!d.baris[i]) d.baris[i]=b});
+    x.baris.forEach((b,i)=>{if(b.cocok&&!d.baris[i]) d.baris[i]=b; if(b.koma&&!d.jual[i]) d.jual[i]={sl:b.sl,jual:b.jual}});
   }
   return d;
 }
 function ringkasBroker(d){
   const t=[0,1,2].map(i=>d.baris[i]);
-  if(!t.every(x=>x&&x.cocok)) return {valid:false};
+  if(!t.every((x,i)=>x&&x.cocok&&d.jual[i])) return {valid:false};
+  t.forEach((x,i)=>Object.assign(x,d.jual[i]));
   const sum=k=>t.reduce((a,x)=>a+x[k],0);
   return {nb:sum('beli')/1e9,ns:sum('jual')/1e9,avg:sum('beli')/t.reduce((a,x)=>a+x.beli/x.avg,0),
     valid:t[0].jual*1.001>=t[1].jual&&t[1].jual*1.001>=t[2].jual};
