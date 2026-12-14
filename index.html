@@ -1,0 +1,88 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tiket Saham</title>
+<style>
+:root{--bg:#eef1f4;--card:#fff;--ink:#14202e;--mut:#56657a;--line:#d3dae3;--up:#08734a;--dn:#b3261e;--acc:#1d4ed8}
+@media(prefers-color-scheme:dark){:root{--bg:#101a28;--card:#172538;--ink:#e8eef6;--mut:#9fb0c6;--line:#2c3f58;--up:#4ccf94;--dn:#ff8a80;--acc:#8ab4ff;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:560px;margin:auto;padding:16px}h1{font-size:1.25rem}h2{font-size:2rem;margin:0}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:12px}
+label{display:block;font-size:.85rem;color:var(--mut)}input{width:100%;font:inherit;padding:8px;margin-top:2px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}button{font:inherit;font-weight:700;width:100%;margin-top:12px;padding:12px;border:0;border-radius:6px;background:var(--acc);color:var(--card)}
+summary{cursor:pointer;margin-top:10px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td{padding:8px 0;border-bottom:1px solid var(--line)}td+td{text-align:right;font-weight:700}
+.up{color:var(--up)}.dn{color:var(--dn)}small{color:var(--mut)}
+</style><main>
+<h1>Tiket Saham</h1>
+<section><div class="g">
+<label>Kode saham<input id="kode" maxlength="4" placeholder="ASLI"></label>
+<label>Maksimal per posisi (Rp)<input id="maks" type="number" value="2000000"></label>
+<label>Maksimal rugi per trade (Rp)<input id="rugi" type="number" value="50000"></label>
+<label>Fee beli + jual (%)<input id="fee" type="number" step="0.01" value="0.4"></label></div>
+<details><summary>Data broker 5 hari (opsional)</summary><div class="g">
+<label>Net beli top 3 (miliar)<input id="nb" type="number" step="0.1"></label>
+<label>Net jual top 3 (miliar)<input id="ns" type="number" step="0.1"></label>
+<label>Rata-rata beli broker teratas<input id="avg" type="number"></label></div></details>
+<button id="go">Analisa saham</button></section>
+<div id="out" aria-live="polite"><p><small>Isi kode saham, lalu tekan Analisa. Hasil memakai data harian yang sudah tutup. Ambang belum teruji.</small></p></div>
+</main><script>
+// Ambang awal, belum teruji. Sesuaikan dari jurnal transaksi.
+const A={min:5e9,day:10e9,scalp:50e9,rvol:1.5,atrDay:.03,atrScalp:.025,rr:1.2};
+const $=id=>document.getElementById(id), num=id=>parseFloat($(id).value)||0;
+const tick=p=>p<200?1:p<500?2:p<2000?5:p<5000?10:25;
+const up=p=>Math.ceil(p/tick(p))*tick(p), down=p=>Math.floor(p/tick(p))*tick(p);
+const f=n=>Math.round(n).toLocaleString('id-ID');
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+
+function nilai(s){
+  const atrp=s.atr/s.close, catatan=[];
+  const nb=num('nb'), ns=num('ns'), avg=num('avg');
+  const distribusi=ns>0&&nb<ns*.8, nyangkut=avg>0&&s.close<avg*.97;
+  if(!(nb||ns||avg)) catatan.push('Data broker belum diisi.');
+  if(distribusi) catatan.push('Penjual top 3 jauh lebih besar dari pembeli.');
+  if(nyangkut) catatan.push('Harga di bawah modal pembeli teratas: area itu rawan jadi tekanan jual.');
+  const likuid=s.value20>=A.min, segar=s.usia<=5, kuat=s.pos>=.6&&s.close>s.ma20;
+  let gaya=[];
+  if(segar&&likuid){
+    if(s.value20>=A.scalp&&atrp>=A.atrScalp&&s.rvol>=1) gaya.push(['Scalping',.5]);
+    if(s.value20>=A.day&&atrp>=A.atrDay&&s.rvol>=A.rvol&&kuat) gaya.push(['Day trade',1]);
+    if(s.close>s.ma20&&s.ma20>s.ma50&&s.close-s.ma20<=1.5*s.atr&&!distribusi&&!nyangkut) gaya.push(['Swing',2]);
+  }
+  if(!segar) catatan.push('Data terakhir sudah lebih dari 5 hari.');
+  if(!likuid) catatan.push('Terlalu sepi: rata-rata transaksi di bawah Rp5 miliar.');
+  if(s.close<=s.ma20) catatan.push('Harga di bawah rata-rata 20 hari.');
+  return {gaya,catatan};
+}
+
+function rencana(s,k){
+  const entry=up(s.high+tick(s.high)), stop=down(entry-k*s.atr), target=up(entry+1.8*(entry-stop));
+  const fee=num('fee')/100, risiko=entry-stop+entry*fee, hasil=target-entry-entry*fee;
+  const lot=Math.max(0,Math.floor(Math.min(num('maks')/entry,num('rugi')/risiko)/100));
+  return {entry,stop,target,lot,rr:hasil/risiko,risiko:risiko*lot*100};
+}
+
+function tampil(s){
+  const {gaya,catatan}=nilai(s), out=$('out'); out.replaceChildren();
+  const layak=gaya.map(([n,k])=>[n,rencana(s,k)]).filter(([,r])=>r.stop>0&&r.rr>=A.rr);
+  if(gaya.length&&!layak.length) catatan.push('Target terlalu kecil dibanding risiko setelah fee.');
+  const head=el('section','');
+  head.append(el('small',`${s.kode}, penutupan ${s.date}: ${f(s.close)}`),
+    el('h2',layak.length?'Pantau: '+layak.map(x=>x[0]).join(', '):'Lewati',layak.length?'up':'dn'));
+  catatan.forEach(c=>head.append(el('p',c)));
+  out.append(head);
+  const tabel=(judul,rows,note)=>{const sec=el('section',''),t=el('table','');
+    rows.forEach(([a,b,c])=>{const tr=el('tr','');tr.append(el('td',a),el('td',b,c));t.append(tr)});
+    sec.append(el('strong',judul),t);if(note)sec.append(el('small',note));out.append(sec)};
+  layak.forEach(([n,r])=>tabel('Rencana '+n.toLowerCase(),[
+    ['Target',f(r.target),'up'],['Beli hanya jika tembus',f(r.entry)],['Stop loss',f(r.stop),'dn'],
+    ['Hasil banding risiko',r.rr.toFixed(1)+' : 1'],['Jumlah lot',r.lot?f(r.lot):'0, batas terlalu kecil'],['Perkiraan rugi jika kena stop','Rp '+f(r.risiko),'dn']],
+    n==='Scalping'?'Wajib cek order book dan spread sebelum masuk.':n==='Day trade'?'Berlaku untuk hari bursa berikutnya. Keluar sebelum tutup.':'Batal jika harga tutup di bawah stop loss.'));
+  tabel('Angka dasar',[['Rata-rata transaksi 20 hari','Rp '+(s.value20/1e9).toFixed(1)+' miliar'],['Volume relatif',s.rvol.toFixed(1)+'x'],
+    ['Gerak harian (ATR)',(s.atr/s.close*100).toFixed(1)+'%'],['Rata-rata 20 hari',f(s.ma20)],['Rata-rata 50 hari',f(s.ma50)]],
+    'Ambang rekomendasi belum teruji. Cek batas ARA/ARB, suspensi, dan papan pemantauan khusus sendiri.');
+}
+
+$('go').onclick=async()=>{const out=$('out');out.replaceChildren(el('p','Mengambil data…'));
+  try{const r=await fetch('/api/stock/'+encodeURIComponent($('kode').value.trim())),s=await r.json();
+    if(!r.ok)throw Error(s.error);tampil(s)}
+  catch(e){out.replaceChildren(el('p',e.message||'Server tidak merespons','dn'))}};
+</script></html>
